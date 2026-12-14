@@ -506,10 +506,26 @@ def get_LI_upload_link(owner_id, li_headers):
     }
     try:
         detail = requests.post(url, json=payload, headers=li_headers)
-        return detail.json()
-    except Exception as e:
-        print(e)
-        return {'error': e}
+    except requests.exceptions.RequestException as e:
+        print(f"LinkedIn upload registration failed for {owner_id}: {e}")
+        return None
+    try:
+        body = detail.json()
+    except ValueError:
+        body = {}
+    if not 200 <= detail.status_code < 300:
+        message = body.get('message') if isinstance(body, dict) else None
+        print(f"LinkedIn upload registration failed for {owner_id} (HTTP {detail.status_code}): {message or detail.reason}")
+        return None
+    try:
+        value = body['value']
+        upload_url = value['uploadMechanism']['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest']['uploadUrl']
+        if isinstance(upload_url, str) and upload_url and isinstance(value['asset'], str) and value['asset']:
+            return value
+    except (KeyError, TypeError):
+        pass
+    print(f"LinkedIn upload registration for {owner_id} returned incomplete upload details (HTTP {detail.status_code}).")
+    return None
 
 # %%
 def today_as_yyyymmdd():
@@ -558,8 +574,10 @@ def post_1_image_by_category(_category, template_filename, template_info):
     }
     owner_id = "urn:li:organization:" + page_info['page_id']    #my page
     upload_link = get_LI_upload_link(owner_id, li_headers)
+    if upload_link is None:
+        return
     new_img_path = IMG_OUTPUT_PATH_PREFIX + output_filename
-    result_upload = upload_img_2_LI_and_share(li_access_token, new_img_path, upload_link['value'], owner_id, post_content)
+    result_upload = upload_img_2_LI_and_share(li_access_token, new_img_path, upload_link, owner_id, post_content)
     if result_upload == 'ok':
         #the post is successfully up
         #delete that image
